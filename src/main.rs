@@ -1,4 +1,5 @@
 mod config;
+mod layer;
 mod model;
 mod paint;
 mod protocol;
@@ -13,5 +14,9 @@ fn main() {
         }
         println!("{path}");
         return;
+    }
+    if let Err(err) = layer::run() {
+        eprintln!("quickdraw: {err}");
+        std::process::exit(1);
     }
 }

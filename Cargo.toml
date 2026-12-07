@@ -1,0 +1,17 @@
+[package]
+name = "quickdraw"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Weapon wheel for the ASUS dialpad"
+
+[dependencies]
+ab_glyph = "0.2"
+calloop = "0.14"
+png = "0.17"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+smithay-client-toolkit = { version = "0.21", features = ["calloop"] }
+tiny-skia = "0.11"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }

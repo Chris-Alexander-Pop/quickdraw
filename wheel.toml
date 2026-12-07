@@ -1,0 +1,48 @@
+# Quickdraw wheel.
+# A slice with `slices` opens that layer and waits for another release.
+# A slice with `command` runs it in a shell, then closes.
+# A slice with `slider = true` opens a circular slider. Twist to change
+# `{value}` in `command`. One full turn covers min to max.
+# Tap the center to throw the stack away and close.
+# This file is copied to ~/.config/quickdraw/wheel.toml the first time
+# quickdraw runs. Edit that copy.
+
+root = ["volume", "brightness", "mic", "screenshot", "notifications", "media", "display", "more"]
+
+[volume]
+label = "Volume"
+icon = "volume"
+
+[brightness]
+label = "Brightness"
+icon = "brightness"
+
+[mic]
+label = "Mic"
+icon = "mic"
+
+[screenshot]
+label = "Screenshot"
+icon = "screenshot"
+
+[notifications]
+label = "Notifications"
+icon = "notifications"
+
+[media]
+label = "Media"
+icon = "media"
+
+[display]
+label = "Display"
+icon = "display"
+
+[more]
+label = "More"
+icon = "lock"
+slices = ["example"]
+
+[example]
+label = "Example"
+icon = "media"
+command = "touch /tmp/quickdraw-example"

@@ -5,8 +5,21 @@ use serde_json::Value;
 #[derive(Debug, Clone, PartialEq)]
 pub enum DialEvent {
     SessionStart,
-    SessionEnd { angle: Option<f32>, in_center: bool },
-    Pointer { angle: f32, in_center: bool },
+    /// Open a named wheel (`~/.config/quickdraw/wheels/<name>.toml`).
+    SessionStartNamed(String),
+    SessionEnd {
+        angle: Option<f32>,
+        in_center: bool,
+    },
+    Pointer {
+        angle: f32,
+        in_center: bool,
+    },
+    /// Pen tip on the wheel: run the slice, or open its nested layer.
+    Pick {
+        angle: f32,
+        in_center: bool,
+    },
     Center(i64),
     Ignore,
 }
@@ -21,7 +34,15 @@ pub fn parse(bytes: &[u8]) -> DialEvent {
     };
     match value.get("input").and_then(|v| v.as_str()) {
         Some("session") => match value.get("value").and_then(|v| v.as_str()) {
-            Some("start") => DialEvent::SessionStart,
+            Some("start") => match value
+                .get("wheel")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+            {
+                Some(name) => DialEvent::SessionStartNamed(name.to_string()),
+                None => DialEvent::SessionStart,
+            },
             Some("end") => DialEvent::SessionEnd {
                 angle: number(value.get("angle")),
                 in_center: value
@@ -30,6 +51,16 @@ pub fn parse(bytes: &[u8]) -> DialEvent {
                     .unwrap_or(true),
             },
             _ => DialEvent::Ignore,
+        },
+        Some("pick") => match number(value.get("angle")) {
+            Some(angle) => DialEvent::Pick {
+                angle,
+                in_center: value
+                    .get("in_center")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
+            },
+            None => DialEvent::Ignore,
         },
         Some("pointer") => match number(value.get("angle")) {
             Some(angle) => DialEvent::Pointer {
@@ -85,6 +116,10 @@ mod tests {
             DialEvent::SessionStart
         );
         assert_eq!(
+            parse(br#"{"input":"session","value":"start","wheel":"draw","source":"pen"}"#),
+            DialEvent::SessionStartNamed("draw".into())
+        );
+        assert_eq!(
             parse(br#"{"input":"pointer","angle":112.5,"in_center":false}"#),
             DialEvent::Pointer {
                 angle: 112.5,
@@ -94,6 +129,13 @@ mod tests {
         assert_eq!(
             parse(br#"{"input":"center","value":0}"#),
             DialEvent::Center(0)
+        );
+        assert_eq!(
+            parse(br#"{"input":"pick","angle":20,"in_center":false}"#),
+            DialEvent::Pick {
+                angle: 20.0,
+                in_center: false
+            }
         );
         assert_eq!(
             parse(br#"{"input":"session","value":"end","angle":112.5,"in_center":false}"#),

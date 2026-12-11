@@ -128,6 +128,14 @@ impl WheelModel {
         *self = Self::from_config(WheelConfig::load());
     }
 
+    /// Open a named wheel file. Only meaningful while nothing is showing.
+    pub fn load_named(&mut self, name: &str) {
+        if !self.is_idle() {
+            return;
+        }
+        *self = Self::from_config(WheelConfig::load_named(name));
+    }
+
     pub fn is_idle(&self) -> bool {
         matches!(self.phase, Phase::Idle)
     }
@@ -187,7 +195,7 @@ impl WheelModel {
     pub fn handle(&mut self, event: DialEvent) {
         match event {
             DialEvent::Ignore => {}
-            DialEvent::SessionStart => {
+            DialEvent::SessionStart | DialEvent::SessionStartNamed(_) => {
                 if self.is_idle() {
                     self.path.clear();
                     self.slider = None;
@@ -223,6 +231,7 @@ impl WheelModel {
                     slice_index(angle, self.len())
                 };
             }
+            DialEvent::Pick { .. } => {}
             DialEvent::Center(value) => {
                 if self.phase != Phase::Open {
                     return;
@@ -262,6 +271,58 @@ impl WheelModel {
                 self.dismiss();
             }
         }
+    }
+
+    /// A pen tap. A nested slice opens and the wheel stays up. A command
+    /// runs and the wheel closes. The hub throws the stack away.
+    /// `true` means the wheel is still open.
+    pub fn pick(&mut self, angle: f32, in_center: bool) -> bool {
+        if self.is_idle() || matches!(self.phase, Phase::Close | Phase::Confirm { .. }) {
+            return matches!(self.phase, Phase::Confirm { .. });
+        }
+        if matches!(self.phase, Phase::Waiting) {
+            self.phase = Phase::Open;
+        }
+        if self.slider.is_some() {
+            if in_center {
+                self.dismiss();
+                return false;
+            }
+            return true;
+        }
+        if in_center {
+            self.dismiss();
+            return false;
+        }
+        let Some(index) = slice_index(angle, self.len()) else {
+            self.dismiss();
+            return false;
+        };
+        let Some(node) = self.config.children(&self.path).get(index).cloned() else {
+            self.dismiss();
+            return false;
+        };
+        if node.slider.is_some() || !node.children.is_empty() {
+            self.path.push(index);
+            self.sync_pops();
+            self.selected = None;
+            self.confirm_index = None;
+            self.pending = Pending::None;
+            self.phase = Phase::Open;
+            self.open.target = 1.0;
+            self.arm_slider();
+            return true;
+        }
+        if let Some(command) = node.command {
+            self.ready_command = Some(command);
+            self.selected = Some(index);
+            self.confirm_index = Some(index);
+            self.phase = Phase::Close;
+            self.open.target = 0.0;
+            return false;
+        }
+        self.dismiss();
+        false
     }
 
     fn arm(&mut self, index: usize) {
@@ -444,6 +505,30 @@ mod tests {
             )
             .unwrap(),
         )
+    }
+
+    #[test]
+    fn a_tap_runs_a_command_and_a_nested_slice_stays_open() {
+        let mut wheel = model();
+        wheel.handle(DialEvent::SessionStart);
+        assert!(!wheel.pick(10.0, false), "a command closes");
+        assert_eq!(wheel.take_command().as_deref(), Some("echo volume"));
+        let mut nested = model();
+        nested.handle(DialEvent::SessionStart);
+        assert!(nested.pick(200.0, false), "a folder stays open");
+        assert!(nested.take_command().is_none());
+        assert_eq!(nested.slice(0).map(|slice| slice.0), Some("Example"));
+        assert!(!nested.pick(10.0, false), "the nested command closes");
+        assert_eq!(nested.take_command().as_deref(), Some("echo example"));
+    }
+
+    #[test]
+    fn a_tap_in_the_hub_closes() {
+        let mut wheel = model();
+        wheel.handle(DialEvent::SessionStart);
+        assert!(!wheel.pick(10.0, true));
+        assert!(wheel.take_command().is_none());
+        assert!(wheel.is_idle() || matches!(wheel.phase, Phase::Close));
     }
 
     #[test]

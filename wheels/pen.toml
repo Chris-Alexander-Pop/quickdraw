@@ -1,0 +1,23 @@
+# General pen wheel, used when no context matches. Leaf commands only.
+
+root = ["undo", "redo", "copy", "paste"]
+
+[undo]
+label = "Undo"
+icon = "undo"
+command = "ydotool key 29:1 44:1 44:0 29:0"
+
+[redo]
+label = "Redo"
+icon = "redo"
+command = "ydotool key 29:1 42:1 44:1 44:0 42:0 29:0"
+
+[copy]
+label = "Copy"
+icon = "copy"
+command = "ydotool key 29:1 46:1 46:0 29:0"
+
+[paste]
+label = "Paste"
+icon = "paste"
+command = "ydotool key 29:1 47:1 47:0 29:0"

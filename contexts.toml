@@ -1,0 +1,11 @@
+# Which pen wheel opens for the focused window.
+# `match` is a case-insensitive substring of the window class and title.
+# The first match wins. An empty match is the fallback, so keep it last.
+
+[[context]]
+match = "obsidian"
+wheel = "draw"
+
+[[context]]
+match = ""
+wheel = "pen"

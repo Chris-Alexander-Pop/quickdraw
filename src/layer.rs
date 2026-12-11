@@ -315,8 +315,18 @@ impl App {
         if matches!(event, DialEvent::Ignore) && self.model.is_idle() {
             return;
         }
-        if matches!(event, DialEvent::SessionStart) && self.model.is_idle() {
-            self.model.reload();
+        if let DialEvent::Pick { angle, in_center } = event {
+            let stay = self.model.pick(angle, in_center);
+            reply_pen(stay);
+            self.flush_input();
+            return;
+        }
+        match &event {
+            DialEvent::SessionStart if self.model.is_idle() => self.model.reload(),
+            DialEvent::SessionStartNamed(name) if self.model.is_idle() => {
+                self.model.load_named(name);
+            }
+            _ => {}
         }
         self.model.handle(event);
     }
@@ -422,7 +432,23 @@ impl App {
         moving
     }
 
+    /// The pen wheel takes clicks while it is up, so a tap on a slice
+    /// does not also land in the window underneath. The dial wheel stays
+    /// click-through.
+    fn sync_pen_input(&self) {
+        let Some(layer) = &self.layer else {
+            return;
+        };
+        let surface = layer.wl_surface();
+        if crate::pen::active() {
+            surface.set_input_region(None);
+        } else {
+            clear_input(&self.compositor, surface, &self.qh);
+        }
+    }
+
     fn present(&mut self, request_frame: bool) {
+        self.sync_pen_input();
         let qh = self.qh.clone();
         let Some(surface) = self.layer.as_ref().map(|layer| layer.wl_surface().clone()) else {
             return;
@@ -474,6 +500,14 @@ impl Drop for App {
             let _ = std::fs::remove_file(SOCK_PATH);
         }
     }
+}
+
+fn reply_pen(stay: bool) {
+    let Ok(sock) = UnixDatagram::unbound() else {
+        return;
+    };
+    let msg: &[u8] = if stay { b"open" } else { b"closed" };
+    let _ = sock.send_to(msg, "/tmp/quickdraw-pen.reply");
 }
 
 fn clear_input(

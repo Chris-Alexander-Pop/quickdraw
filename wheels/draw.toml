@@ -1,0 +1,25 @@
+# Pen wheel for Obsidian / Excalidraw. Leaf commands only: a barrel
+# press runs the highlighted slice. Aim at the hub and press to dismiss.
+# Keys are Excalidraw's (E eraser, P pen, V select) plus undo.
+
+root = ["undo", "eraser", "pen", "select"]
+
+[undo]
+label = "Undo"
+icon = "undo"
+command = "ydotool key 29:1 44:1 44:0 29:0"
+
+[eraser]
+label = "Eraser"
+icon = "eraser"
+command = "ydotool key 18:1 18:0"
+
+[pen]
+label = "Pen"
+icon = "pen"
+command = "ydotool key 25:1 25:0"
+
+[select]
+label = "Select"
+icon = "select"
+command = "ydotool key 47:1 47:0"

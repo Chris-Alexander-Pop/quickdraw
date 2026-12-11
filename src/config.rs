@@ -65,6 +65,34 @@ impl WheelConfig {
         }
     }
 
+    /// `wheels/<name>.toml` beside the default wheel. A bad name or a
+    /// missing file falls back to the default wheel.
+    pub fn load_named(name: &str) -> Self {
+        let Some(path) = wheel_path(name) else {
+            eprintln!("quickdraw: ignoring wheel name {name:?}");
+            return Self::load();
+        };
+        match std::fs::read_to_string(&path) {
+            Ok(text) => match Self::parse(&text) {
+                Ok(config) => config,
+                Err(err) => {
+                    eprintln!(
+                        "quickdraw: {} ({err}), using the default wheel",
+                        path.display()
+                    );
+                    Self::load()
+                }
+            },
+            Err(err) => {
+                eprintln!(
+                    "quickdraw: {} ({err}), using the default wheel",
+                    path.display()
+                );
+                Self::load()
+            }
+        }
+    }
+
     pub fn builtin() -> Self {
         Self::parse(TEMPLATE).expect("built-in wheel")
     }
@@ -175,6 +203,24 @@ impl Slider {
             read,
         }
     }
+}
+
+fn wheel_path(name: &str) -> Option<PathBuf> {
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return None;
+    }
+    Some(config_dir().join("wheels").join(format!("{name}.toml")))
+}
+
+pub(crate) fn config_dir() -> PathBuf {
+    config_path()
+        .parent()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/tmp/quickdraw"))
 }
 
 fn config_path() -> PathBuf {

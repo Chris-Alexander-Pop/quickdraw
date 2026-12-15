@@ -1,4 +1,5 @@
-//! Centered click-through overlay. The frame clock runs only while the wheel moves.
+//! Centered overlay. The dial stays click-through. A touch session captures the
+//! wheel, and the frame clock runs only while it moves.
 
 use std::io::ErrorKind;
 use std::os::unix::net::UnixDatagram;
@@ -15,10 +16,15 @@ use smithay_client_toolkit::reexports::calloop::{
 use smithay_client_toolkit::reexports::calloop_wayland_source::WaylandSource;
 use smithay_client_toolkit::reexports::client::globals::registry_queue_init;
 use smithay_client_toolkit::reexports::client::protocol::{
-    wl_output, wl_region, wl_shm, wl_surface,
+    wl_output, wl_pointer, wl_region, wl_seat, wl_shm, wl_surface, wl_touch,
 };
-use smithay_client_toolkit::reexports::client::{Connection, QueueHandle};
+use smithay_client_toolkit::reexports::client::{Connection, Proxy, QueueHandle};
 use smithay_client_toolkit::registry::{ProvidesRegistryState, RegistryState};
+use smithay_client_toolkit::seat::pointer::{
+    CursorIcon, PointerEvent, PointerEventKind, PointerHandler, ThemeSpec, ThemedPointer, BTN_LEFT,
+};
+use smithay_client_toolkit::seat::touch::TouchHandler;
+use smithay_client_toolkit::seat::{Capability, SeatHandler, SeatState};
 use smithay_client_toolkit::shell::wlr_layer::{
     Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface,
     LayerSurfaceConfigure,
@@ -39,6 +45,20 @@ use crate::paint::{self, SIZE};
 use crate::protocol::{self, DialEvent};
 
 const SOCK_PATH: &str = "/tmp/dialpad.sock";
+/// Disk that covers a fully popped slice, inside the 720px surface.
+const HIT_RADIUS: f32 = 280.0;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Contact {
+    Pointer,
+    Touch(i32),
+}
+
+struct Drag {
+    contact: Contact,
+    angle: f32,
+    in_center: bool,
+}
 
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let conn = Connection::connect_to_env()?;
@@ -126,6 +146,15 @@ struct App {
     command_tx: Sender<()>,
     pending_command: Option<String>,
     command_busy: bool,
+    seat_state: SeatState,
+    pointer: Option<ThemedPointer>,
+    touch_seat: Option<wl_touch::WlTouch>,
+    /// The bar button opened this wheel. Capture drops when it goes idle.
+    touch: bool,
+    drag: Option<Drag>,
+    /// A contact that started outside the hub. It never selects.
+    ignored: Option<Contact>,
+    haptics: crate::haptics::Haptics,
 }
 
 impl App {
@@ -142,6 +171,7 @@ impl App {
         let viewporter: Option<WpViewporter> = globals.bind(&qh, 1..=1, ()).ok();
         let fractional_manager: Option<WpFractionalScaleManagerV1> =
             globals.bind(&qh, 1..=1, ()).ok();
+        let seat_state = SeatState::new(globals, &qh);
         Ok(Self {
             registry_state: RegistryState::new(globals),
             output_state: OutputState::new(globals, &qh),
@@ -172,6 +202,13 @@ impl App {
             command_tx,
             pending_command: None,
             command_busy: false,
+            seat_state,
+            pointer: None,
+            touch_seat: None,
+            touch: false,
+            drag: None,
+            ignored: None,
+            haptics: crate::haptics::Haptics::spawn(),
         })
     }
 
@@ -312,11 +349,16 @@ impl App {
     }
 
     fn apply_event(&mut self, event: DialEvent) {
+        if let DialEvent::TouchToggle { wheel } = event {
+            self.toggle_touch(wheel);
+            return;
+        }
         if matches!(event, DialEvent::Ignore) && self.model.is_idle() {
             return;
         }
         if let DialEvent::Pick { angle, in_center } = event {
             let stay = self.model.pick(angle, in_center);
+            self.haptics.play(if in_center { "click" } else { "success" });
             reply_pen(stay);
             self.flush_input();
             return;
@@ -328,7 +370,14 @@ impl App {
             }
             _ => {}
         }
+        let prev_selected = self.model.selected;
         self.model.handle(event);
+        if crate::pen::active()
+            && self.model.selected.is_some()
+            && self.model.selected != prev_selected
+        {
+            self.haptics.play("click");
+        }
     }
 
     /// One paint and one command for the whole burst, so the ring shows the latest angle.
@@ -432,23 +481,156 @@ impl App {
         moving
     }
 
-    /// The pen wheel takes clicks while it is up, so a tap on a slice
-    /// does not also land in the window underneath. The dial wheel stays
-    /// click-through.
-    fn sync_pen_input(&self) {
+    fn toggle_touch(&mut self, wheel: Option<String>) {
+        let showing = self.touch || !self.model.is_idle() || crate::pen::active();
+        if showing {
+            if crate::pen::active() {
+                crate::pen::request_close();
+            }
+            self.touch = false;
+            self.drag = None;
+            self.ignored = None;
+            if !self.model.is_idle() {
+                self.model.handle(DialEvent::SessionEnd {
+                    angle: None,
+                    in_center: true,
+                });
+            }
+            eprintln!("quickdraw: touch wheel off");
+            return;
+        }
+        self.touch = true;
+        self.drag = None;
+        self.ignored = None;
+        match wheel {
+            Some(name) => {
+                self.model.load_named(&name);
+                self.model.handle(DialEvent::SessionStartNamed(name));
+            }
+            None => {
+                self.model.reload();
+                self.model.handle(DialEvent::SessionStart);
+            }
+        }
+        eprintln!("quickdraw: touch wheel on");
+    }
+
+    fn on_layer(&self, surface: &wl_surface::WlSurface) -> bool {
+        self.layer
+            .as_ref()
+            .is_some_and(|layer| layer.wl_surface() == surface)
+    }
+
+    fn contact_down(&mut self, contact: Contact, x: f64, y: f64) {
+        if !self.touch || self.drag.is_some() || self.ignored.is_some() {
+            return;
+        }
+        let (angle, in_center) = crate::touch::aim(x, y);
+        if !in_center || !crate::touch::begin(&mut self.model) {
+            if !in_center {
+                self.ignored = Some(contact);
+            }
+            return;
+        }
+        self.drag = Some(Drag {
+            contact,
+            angle,
+            in_center,
+        });
+        self.model.handle(DialEvent::Pointer { angle, in_center });
+        self.flush_input();
+    }
+
+    fn contact_motion(&mut self, contact: Contact, x: f64, y: f64) {
+        let armed = self
+            .drag
+            .as_ref()
+            .is_some_and(|drag| drag.contact == contact);
+        if !armed {
+            return;
+        }
+        if outside_disk(x, y) {
+            self.drag = None;
+            self.model.handle(DialEvent::Center(1));
+            self.flush_input();
+            return;
+        }
+        let (angle, in_center) = crate::touch::aim(x, y);
+        if let Some(drag) = self.drag.as_mut() {
+            drag.angle = angle;
+            drag.in_center = in_center;
+        }
+        self.model.handle(DialEvent::Pointer { angle, in_center });
+        self.flush_input();
+    }
+
+    fn contact_up(&mut self, contact: Contact, pos: Option<(f64, f64)>) {
+        if self.ignored == Some(contact) {
+            self.ignored = None;
+            return;
+        }
+        let Some(drag) = self.drag.take() else {
+            return;
+        };
+        if drag.contact != contact {
+            self.drag = Some(drag);
+            return;
+        }
+        let (angle, in_center) = match pos {
+            Some((x, y)) if !outside_disk(x, y) => crate::touch::aim(x, y),
+            Some(_) => {
+                self.model.handle(DialEvent::Center(1));
+                self.flush_input();
+                return;
+            }
+            None => (drag.angle, drag.in_center),
+        };
+        crate::touch::release(&mut self.model, angle, in_center);
+        self.flush_input();
+    }
+
+    /// The finger left the surface or the compositor cancelled the touch.
+    /// Clear the highlight and leave the wheel up.
+    fn contact_cancel(&mut self, contact: Contact) {
+        if self.ignored == Some(contact) {
+            self.ignored = None;
+            return;
+        }
+        if self
+            .drag
+            .as_ref()
+            .is_some_and(|drag| drag.contact == contact)
+        {
+            self.drag = None;
+            self.model.handle(DialEvent::Center(1));
+            self.flush_input();
+        }
+    }
+
+    /// The pen wheel takes every click on the surface, so a tap on a slice
+    /// does not also land in the window underneath. A touch session takes
+    /// the wheel disk only. The dial wheel stays click-through.
+    fn sync_input(&self) {
         let Some(layer) = &self.layer else {
             return;
         };
         let surface = layer.wl_surface();
         if crate::pen::active() {
             surface.set_input_region(None);
+        } else if self.touch {
+            set_disk_input(&self.compositor, surface, &self.qh);
         } else {
             clear_input(&self.compositor, surface, &self.qh);
         }
     }
 
     fn present(&mut self, request_frame: bool) {
-        self.sync_pen_input();
+        if self.touch && self.model.is_idle() {
+            self.touch = false;
+            self.drag = None;
+            self.ignored = None;
+        }
+        self.sync_input();
         let qh = self.qh.clone();
         let Some(surface) = self.layer.as_ref().map(|layer| layer.wl_surface().clone()) else {
             return;
@@ -508,6 +690,38 @@ fn reply_pen(stay: bool) {
     };
     let msg: &[u8] = if stay { b"open" } else { b"closed" };
     let _ = sock.send_to(msg, "/tmp/quickdraw-pen.reply");
+}
+
+fn outside_disk(x: f64, y: f64) -> bool {
+    let center = SIZE as f32 / 2.0;
+    let dx = x as f32 - center;
+    let dy = y as f32 - center;
+    dx * dx + dy * dy > HIT_RADIUS * HIT_RADIUS
+}
+
+fn set_disk_input(
+    compositor: &CompositorState,
+    surface: &wl_surface::WlSurface,
+    qh: &QueueHandle<App>,
+) {
+    let region = compositor.wl_compositor().create_region(qh, ());
+    let center = SIZE as f32 / 2.0;
+    let step = 4i32;
+    let top = (center - HIT_RADIUS).floor() as i32;
+    let bottom = (center + HIT_RADIUS).ceil() as i32;
+    let mut y = top;
+    while y < bottom {
+        let mid = y as f32 + step as f32 * 0.5 - center;
+        let reach = (HIT_RADIUS * HIT_RADIUS - mid * mid).max(0.0).sqrt();
+        let width = (reach * 2.0).ceil() as i32;
+        if width > 0 {
+            let x = (center - reach).floor() as i32;
+            region.add(x, y, width, step);
+        }
+        y += step;
+    }
+    surface.set_input_region(Some(&region));
+    region.destroy();
 }
 
 fn clear_input(
@@ -654,6 +868,177 @@ impl LayerShellHandler for App {
     }
 }
 
+impl SeatHandler for App {
+    fn seat_state(&mut self) -> &mut SeatState {
+        &mut self.seat_state
+    }
+
+    fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
+
+    fn new_capability(
+        &mut self,
+        _conn: &Connection,
+        qh: &QueueHandle<Self>,
+        seat: wl_seat::WlSeat,
+        capability: Capability,
+    ) {
+        if capability == Capability::Pointer && self.pointer.is_none() {
+            let surface = self.compositor.create_surface(qh);
+            match self.seat_state.get_pointer_with_theme::<App, ()>(
+                qh,
+                &seat,
+                self.shm.wl_shm(),
+                surface,
+                ThemeSpec::System,
+            ) {
+                Ok(pointer) => self.pointer = Some(pointer),
+                Err(err) => eprintln!("quickdraw: pointer: {err}"),
+            }
+        }
+        if capability == Capability::Touch && self.touch_seat.is_none() {
+            match self.seat_state.get_touch(qh, &seat) {
+                Ok(touch) => self.touch_seat = Some(touch),
+                Err(err) => eprintln!("quickdraw: touch: {err}"),
+            }
+        }
+    }
+
+    fn remove_capability(
+        &mut self,
+        _conn: &Connection,
+        _: &QueueHandle<Self>,
+        _: wl_seat::WlSeat,
+        capability: Capability,
+    ) {
+        if capability == Capability::Pointer {
+            self.pointer.take();
+        }
+        if capability == Capability::Touch {
+            if let Some(touch) = self.touch_seat.take() {
+                if touch.version() >= 3 {
+                    touch.release();
+                }
+            }
+        }
+    }
+
+    fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
+}
+
+impl PointerHandler for App {
+    fn pointer_frame(
+        &mut self,
+        conn: &Connection,
+        _qh: &QueueHandle<Self>,
+        _pointer: &wl_pointer::WlPointer,
+        events: &[PointerEvent],
+    ) {
+        for event in events {
+            if !self.on_layer(&event.surface) {
+                continue;
+            }
+            match event.kind {
+                PointerEventKind::Enter { .. } => {
+                    if let Some(pointer) = &self.pointer {
+                        let _ = pointer.set_cursor(conn, CursorIcon::Default);
+                    }
+                }
+                PointerEventKind::Leave { .. } => self.contact_cancel(Contact::Pointer),
+                PointerEventKind::Motion { .. } => {
+                    let (x, y) = event.position;
+                    self.contact_motion(Contact::Pointer, x, y);
+                }
+                PointerEventKind::Press { button, .. } if button == BTN_LEFT => {
+                    let (x, y) = event.position;
+                    self.contact_down(Contact::Pointer, x, y);
+                }
+                PointerEventKind::Release { button, .. } if button == BTN_LEFT => {
+                    self.contact_up(Contact::Pointer, Some(event.position));
+                }
+                PointerEventKind::Press { .. }
+                | PointerEventKind::Release { .. }
+                | PointerEventKind::Axis { .. } => {}
+            }
+        }
+    }
+}
+
+impl TouchHandler for App {
+    fn down(
+        &mut self,
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+        _touch: &wl_touch::WlTouch,
+        _serial: u32,
+        _time: u32,
+        surface: wl_surface::WlSurface,
+        id: i32,
+        position: (f64, f64),
+    ) {
+        if !self.on_layer(&surface) {
+            return;
+        }
+        self.contact_down(Contact::Touch(id), position.0, position.1);
+    }
+
+    fn up(
+        &mut self,
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+        _touch: &wl_touch::WlTouch,
+        _serial: u32,
+        _time: u32,
+        id: i32,
+    ) {
+        self.contact_up(Contact::Touch(id), None);
+    }
+
+    fn motion(
+        &mut self,
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+        _touch: &wl_touch::WlTouch,
+        _time: u32,
+        id: i32,
+        position: (f64, f64),
+    ) {
+        self.contact_motion(Contact::Touch(id), position.0, position.1);
+    }
+
+    fn shape(
+        &mut self,
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+        _touch: &wl_touch::WlTouch,
+        _id: i32,
+        _major: f64,
+        _minor: f64,
+    ) {
+    }
+
+    fn orientation(
+        &mut self,
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+        _touch: &wl_touch::WlTouch,
+        _id: i32,
+        _orientation: f64,
+    ) {
+    }
+
+    fn cancel(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, _touch: &wl_touch::WlTouch) {
+        let contact = self
+            .drag
+            .as_ref()
+            .map(|drag| drag.contact)
+            .or(self.ignored)
+            .filter(|contact| matches!(contact, Contact::Touch(_)));
+        if let Some(contact) = contact {
+            self.contact_cancel(contact);
+        }
+    }
+}
+
 impl ShmHandler for App {
     fn shm_state(&mut self) -> &mut Shm {
         &mut self.shm
@@ -666,7 +1051,7 @@ impl ProvidesRegistryState for App {
     fn registry(&mut self) -> &mut RegistryState {
         &mut self.registry_state
     }
-    registry_handlers![OutputState];
+    registry_handlers![OutputState, SeatState];
 }
 
 smithay_client_toolkit::delegate_dispatch2!(App);

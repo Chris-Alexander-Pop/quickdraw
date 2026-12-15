@@ -35,6 +35,11 @@ pub fn active() -> bool {
     live_pid().is_some()
 }
 
+/// Ask a running pen aimer to exit. The overlay still has to end the session.
+pub(crate) fn request_close() {
+    let _ = std::fs::write(CLOSE_PATH, b"1\n");
+}
+
 const DRAW_WHEEL: &str = include_str!("../wheels/draw.toml");
 const PEN_WHEEL: &str = include_str!("../wheels/pen.toml");
 const CONTEXTS: &str = include_str!("../contexts.toml");
@@ -168,9 +173,7 @@ fn open() -> Result<(), String> {
 fn live_pid() -> Option<u32> {
     let text = std::fs::read_to_string(FLAG_PATH).ok()?;
     let pid = text.trim().parse::<u32>().ok()?;
-    Path::new(&format!("/proc/{pid}"))
-        .exists()
-        .then_some(pid)
+    Path::new(&format!("/proc/{pid}")).exists().then_some(pid)
 }
 
 fn wait_reply(sock: &std::os::unix::net::UnixDatagram) -> Option<bool> {
@@ -249,7 +252,7 @@ pub(crate) fn aim(x: u16, y: u16, width: f32, height: f32, transform: i64) -> (f
     (angle, in_center)
 }
 
-fn send(value: &Value) -> Result<(), String> {
+pub(crate) fn send(value: &Value) -> Result<(), String> {
     use std::os::unix::net::UnixDatagram;
     let sock = UnixDatagram::unbound().map_err(|err| err.to_string())?;
     let bytes = value.to_string();
@@ -298,7 +301,7 @@ struct ContextRow {
     wheel: String,
 }
 
-fn choose_wheel() -> String {
+pub(crate) fn choose_wheel() -> String {
     let hay = focused_window().to_lowercase();
     let path = config::config_dir().join("contexts.toml");
     let Ok(text) = std::fs::read_to_string(&path) else {
@@ -334,7 +337,7 @@ fn focused_window() -> String {
     format!("{class} {title}")
 }
 
-fn ensure_starters() {
+pub(crate) fn ensure_starters() {
     let dir = config::config_dir();
     ensure_file(&dir.join("wheels/draw.toml"), DRAW_WHEEL);
     ensure_file(&dir.join("wheels/pen.toml"), PEN_WHEEL);

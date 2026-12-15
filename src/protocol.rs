@@ -20,6 +20,10 @@ pub enum DialEvent {
         angle: f32,
         in_center: bool,
     },
+    /// Ironbar button. `None` is the dial wheel; a name is `wheels/<name>.toml`.
+    TouchToggle {
+        wheel: Option<String>,
+    },
     Center(i64),
     Ignore,
 }
@@ -75,6 +79,20 @@ pub fn parse(bytes: &[u8]) -> DialEvent {
         Some("center") => integer(value.get("value"))
             .map(DialEvent::Center)
             .unwrap_or(DialEvent::Ignore),
+        Some("touch") => match value.get("value").and_then(|v| v.as_str()) {
+            Some("toggle") => DialEvent::TouchToggle {
+                wheel: match value
+                    .get("wheel")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|name| !name.is_empty())
+                {
+                    None | Some("main") => None,
+                    Some(name) => Some(name.to_string()),
+                },
+            },
+            _ => DialEvent::Ignore,
+        },
         _ => DialEvent::Ignore,
     }
 }
@@ -150,6 +168,20 @@ mod tests {
                 angle: None,
                 in_center: true
             }
+        );
+        assert_eq!(
+            parse(br#"{"input":"touch","value":"toggle","wheel":"main"}"#),
+            DialEvent::TouchToggle { wheel: None }
+        );
+        assert_eq!(
+            parse(br#"{"input":"touch","value":"toggle","wheel":"pen"}"#),
+            DialEvent::TouchToggle {
+                wheel: Some("pen".into())
+            }
+        );
+        assert_eq!(
+            parse(br#"{"input":"touch","value":"nope"}"#),
+            DialEvent::Ignore
         );
     }
 }

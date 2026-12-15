@@ -194,7 +194,7 @@ impl WheelModel {
 
     pub fn handle(&mut self, event: DialEvent) {
         match event {
-            DialEvent::Ignore => {}
+            DialEvent::Ignore | DialEvent::TouchToggle { .. } => {}
             DialEvent::SessionStart | DialEvent::SessionStartNamed(_) => {
                 if self.is_idle() {
                     self.path.clear();

@@ -600,6 +600,336 @@ fn icon_draws(kind: &str, ix: f32, iy: f32, scale: f32) -> Vec<Draw> {
                 1.7 * scale,
             ),
         ],
+        "keyboard" => vec![
+            Draw::Stroke(
+                polygon(
+                    &[p(-8.5, -5.0), p(8.5, -5.0), p(8.5, 5.0), p(-8.5, 5.0)],
+                    true,
+                ),
+                1.6 * scale,
+            ),
+            Draw::Stroke(
+                lines(
+                    &[
+                        p(-5.5, -2.0),
+                        p(-3.0, -2.0),
+                        p(-1.0, -2.0),
+                        p(1.5, -2.0),
+                        p(3.5, -2.0),
+                        p(6.0, -2.0),
+                        p(-4.5, 2.0),
+                        p(4.5, 2.0),
+                    ],
+                    &[(0, 1), (2, 3), (4, 5), (6, 7)],
+                ),
+                1.6 * scale,
+            ),
+        ],
+        "rotate" | "refresh" => vec![
+            Draw::Stroke(
+                std_arc(p(0.0, 0.0), 6.8 * scale, -0.4, 1.35 * std::f32::consts::PI),
+                1.7 * scale,
+            ),
+            Draw::Stroke(
+                lines(
+                    &[p(5.8, -5.5), p(6.4, -2.0), p(2.8, -2.4)],
+                    &[(0, 1), (1, 2)],
+                ),
+                1.7 * scale,
+            ),
+        ],
+        "clipboard" | "paste" => vec![
+            Draw::Stroke(
+                polygon(
+                    &[p(-6.0, -5.5), p(6.0, -5.5), p(6.0, 7.5), p(-6.0, 7.5)],
+                    true,
+                ),
+                1.6 * scale,
+            ),
+            Draw::Stroke(
+                polygon(
+                    &[p(-2.8, -7.8), p(2.8, -7.8), p(2.8, -4.4), p(-2.8, -4.4)],
+                    true,
+                ),
+                1.6 * scale,
+            ),
+            Draw::Stroke(
+                lines(
+                    &[p(-3.0, 0.0), p(3.0, 0.0), p(-3.0, 3.5), p(3.0, 3.5)],
+                    &[(0, 1), (2, 3)],
+                ),
+                1.5 * scale,
+            ),
+        ],
+        "copy" => vec![
+            Draw::Stroke(
+                polygon(
+                    &[p(-2.5, -6.5), p(6.5, -6.5), p(6.5, 3.5), p(-2.5, 3.5)],
+                    true,
+                ),
+                1.6 * scale,
+            ),
+            Draw::Stroke(
+                polygon(
+                    &[p(-6.5, -2.5), p(2.5, -2.5), p(2.5, 7.5), p(-6.5, 7.5)],
+                    true,
+                ),
+                1.6 * scale,
+            ),
+        ],
+        "window" => vec![
+            Draw::Stroke(
+                polygon(
+                    &[p(-8.0, -6.5), p(8.0, -6.5), p(8.0, 6.5), p(-8.0, 6.5)],
+                    true,
+                ),
+                1.6 * scale,
+            ),
+            Draw::Stroke(lines(&[p(-8.0, -2.5), p(8.0, -2.5)], &[(0, 1)]), 1.5 * scale),
+        ],
+        "close" | "esc" => vec![Draw::Stroke(
+            lines(
+                &[p(-6.0, -6.0), p(6.0, 6.0), p(6.0, -6.0), p(-6.0, 6.0)],
+                &[(0, 1), (2, 3)],
+            ),
+            1.9 * scale,
+        )],
+        "float" => vec![
+            Draw::Stroke(
+                polygon(
+                    &[p(-7.0, -5.0), p(2.0, -5.0), p(2.0, 4.0), p(-7.0, 4.0)],
+                    true,
+                ),
+                1.6 * scale,
+            ),
+            Draw::Stroke(
+                polygon(
+                    &[p(-1.5, -1.0), p(7.0, -1.0), p(7.0, 6.5), p(-1.5, 6.5)],
+                    true,
+                ),
+                1.6 * scale,
+            ),
+        ],
+        "fullscreen" => {
+            let mut path = PathBuilder::new();
+            for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                let (x0, y0) = p(sx * 7.5, sy * 3.0);
+                let (x1, y1) = p(sx * 7.5, sy * 7.5);
+                let (x2, y2) = p(sx * 3.0, sy * 7.5);
+                path.move_to(x0, y0);
+                path.line_to(x1, y1);
+                path.line_to(x2, y2);
+            }
+            vec![Draw::Stroke(path.finish().unwrap_or_else(empty_path), 1.7 * scale)]
+        }
+        "overview" => vec![
+            Draw::Stroke(
+                polygon(
+                    &[p(-7.0, -7.0), p(-1.5, -7.0), p(-1.5, -1.5), p(-7.0, -1.5)],
+                    true,
+                ),
+                1.5 * scale,
+            ),
+            Draw::Stroke(
+                polygon(
+                    &[p(1.5, -7.0), p(7.0, -7.0), p(7.0, -1.5), p(1.5, -1.5)],
+                    true,
+                ),
+                1.5 * scale,
+            ),
+            Draw::Stroke(
+                polygon(
+                    &[p(-7.0, 1.5), p(-1.5, 1.5), p(-1.5, 7.0), p(-7.0, 7.0)],
+                    true,
+                ),
+                1.5 * scale,
+            ),
+            Draw::Stroke(
+                polygon(
+                    &[p(1.5, 1.5), p(7.0, 1.5), p(7.0, 7.0), p(1.5, 7.0)],
+                    true,
+                ),
+                1.5 * scale,
+            ),
+        ],
+        "magic" => vec![Draw::Stroke(
+            polygon(
+                &[
+                    p(0.0, -8.5),
+                    p(2.2, -2.2),
+                    p(8.5, 0.0),
+                    p(2.2, 2.2),
+                    p(0.0, 8.5),
+                    p(-2.2, 2.2),
+                    p(-8.5, 0.0),
+                    p(-2.2, -2.2),
+                ],
+                true,
+            ),
+            1.6 * scale,
+        )],
+        "accents" => vec![
+            Draw::Stroke(
+                lines(
+                    &[
+                        p(-5.0, 7.0),
+                        p(0.0, -3.5),
+                        p(5.0, 7.0),
+                        p(-3.2, 3.0),
+                        p(3.2, 3.0),
+                    ],
+                    &[(0, 1), (1, 2), (3, 4)],
+                ),
+                1.7 * scale,
+            ),
+            Draw::Stroke(
+                std_arc(p(0.0, -7.8), 3.2 * scale, 0.15 * std::f32::consts::PI, 0.85 * std::f32::consts::PI),
+                1.7 * scale,
+            ),
+        ],
+        "keys" => vec![
+            Draw::Stroke(
+                polygon(
+                    &[p(-7.5, -6.5), p(7.5, -6.5), p(7.5, 6.5), p(-7.5, 6.5)],
+                    true,
+                ),
+                1.6 * scale,
+            ),
+            Draw::Stroke(
+                lines(&[p(-3.5, -2.0), p(3.5, -2.0), p(0.0, -2.0), p(0.0, 3.5)], &[(0, 1), (2, 3)]),
+                1.6 * scale,
+            ),
+        ],
+        "undo" => vec![
+            Draw::Stroke(
+                std_arc(p(1.0, 1.5), 6.2 * scale, std::f32::consts::PI, 1.9 * std::f32::consts::PI),
+                1.7 * scale,
+            ),
+            Draw::Stroke(
+                lines(&[p(-5.2, 1.5), p(-7.5, -2.0), p(-2.2, -1.8)], &[(0, 1), (0, 2)]),
+                1.7 * scale,
+            ),
+        ],
+        "redo" => vec![
+            Draw::Stroke(
+                std_arc(p(-1.0, 1.5), 6.2 * scale, 1.1 * std::f32::consts::PI, 0.0),
+                1.7 * scale,
+            ),
+            Draw::Stroke(
+                lines(&[p(5.2, 1.5), p(7.5, -2.0), p(2.2, -1.8)], &[(0, 1), (0, 2)]),
+                1.7 * scale,
+            ),
+        ],
+        "pen" => vec![Draw::Stroke(
+            polygon(
+                &[p(-6.5, 6.5), p(-5.5, 2.5), p(3.5, -6.5), p(6.5, -3.5), p(-2.5, 5.5)],
+                true,
+            ),
+            1.6 * scale,
+        )],
+        "eraser" => vec![
+            Draw::Stroke(
+                polygon(
+                    &[p(-6.5, 2.0), p(1.5, -6.0), p(6.5, -1.0), p(-1.5, 7.0)],
+                    true,
+                ),
+                1.6 * scale,
+            ),
+            Draw::Stroke(lines(&[p(-3.2, -1.2), p(1.8, 3.8)], &[(0, 1)]), 1.5 * scale),
+        ],
+        "select" => vec![Draw::Fill(polygon(
+            &[p(-4.5, -7.0), p(5.5, 1.0), p(0.5, 2.0), p(-1.5, 7.0)],
+            true,
+        ))],
+        "up" => vec![Draw::Stroke(
+            lines(
+                &[p(0.0, 7.0), p(0.0, -7.0), p(-5.0, -2.0), p(5.0, -2.0)],
+                &[(0, 1), (2, 1), (3, 1)],
+            ),
+            1.8 * scale,
+        )],
+        "down" => vec![Draw::Stroke(
+            lines(
+                &[p(0.0, -7.0), p(0.0, 7.0), p(-5.0, 2.0), p(5.0, 2.0)],
+                &[(0, 1), (2, 1), (3, 1)],
+            ),
+            1.8 * scale,
+        )],
+        "left" | "back" => vec![Draw::Stroke(
+            lines(
+                &[p(7.0, 0.0), p(-7.0, 0.0), p(-2.0, -5.0), p(-2.0, 5.0)],
+                &[(0, 1), (2, 1), (3, 1)],
+            ),
+            1.8 * scale,
+        )],
+        "right" | "forward" => vec![Draw::Stroke(
+            lines(
+                &[p(-7.0, 0.0), p(7.0, 0.0), p(2.0, -5.0), p(2.0, 5.0)],
+                &[(0, 1), (2, 1), (3, 1)],
+            ),
+            1.8 * scale,
+        )],
+        "tab" => vec![Draw::Stroke(
+            lines(
+                &[
+                    p(-7.0, 0.0),
+                    p(4.0, 0.0),
+                    p(0.0, -4.0),
+                    p(0.0, 4.0),
+                    p(6.5, -5.5),
+                    p(6.5, 5.5),
+                ],
+                &[(0, 1), (2, 1), (3, 1), (4, 5)],
+            ),
+            1.7 * scale,
+        )],
+        "enter" => vec![Draw::Stroke(
+            lines(
+                &[
+                    p(6.5, -5.5),
+                    p(6.5, 2.0),
+                    p(-6.5, 2.0),
+                    p(-2.5, -2.0),
+                    p(-2.5, 6.0),
+                ],
+                &[(0, 1), (1, 2), (3, 2), (4, 2)],
+            ),
+            1.7 * scale,
+        )],
+        "terminal" => vec![Draw::Stroke(
+            lines(
+                &[
+                    p(-6.5, -4.5),
+                    p(-1.5, 0.0),
+                    p(-6.5, 4.5),
+                    p(0.5, 4.5),
+                    p(7.0, 4.5),
+                ],
+                &[(0, 1), (1, 2), (3, 4)],
+            ),
+            1.8 * scale,
+        )],
+        "tablet" => vec![
+            Draw::Stroke(
+                polygon(
+                    &[p(-7.5, -5.5), p(7.5, -5.5), p(7.5, 5.5), p(-7.5, 5.5)],
+                    true,
+                ),
+                1.6 * scale,
+            ),
+            Draw::Fill(circle(ix, iy + 3.2 * scale, 1.2 * scale).unwrap_or_else(empty_path)),
+        ],
+        "help" => vec![
+            Draw::Stroke(
+                std_arc(p(0.0, 0.0), 7.5 * scale, 0.0, std::f32::consts::TAU),
+                1.6 * scale,
+            ),
+            Draw::Stroke(
+                lines(&[p(0.0, -1.0), p(0.0, 4.0)], &[(0, 1)]),
+                1.7 * scale,
+            ),
+            Draw::Fill(circle(ix, iy - 3.6 * scale, 1.1 * scale).unwrap_or_else(empty_path)),
+        ],
         _ => vec![Draw::Fill(
             circle(ix, iy, 3.2 * scale).unwrap_or_else(empty_path),
         )],

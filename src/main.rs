@@ -1,9 +1,11 @@
 mod config;
+mod haptics;
 mod layer;
 mod model;
 mod paint;
 mod pen;
 mod protocol;
+mod touch;
 
 fn main() {
     let mut args = std::env::args().skip(1);
@@ -18,6 +20,12 @@ fn main() {
         }
         Some("--toggle") | Some("--open") => {
             if let Err(err) = pen::toggle() {
+                eprintln!("quickdraw: {err}");
+                std::process::exit(1);
+            }
+        }
+        Some("--touch") => {
+            if let Err(err) = touch::toggle() {
                 eprintln!("quickdraw: {err}");
                 std::process::exit(1);
             }

@@ -1,0 +1,8 @@
+# Which wheel the ironbar button opens.
+# custom — contexts.toml, same rules as the pen (default)
+# main   — the dial wheel, wheel.toml
+# Anything else is treated as custom.
+# This file is copied to ~/.config/quickdraw/touch.toml the first time
+# `quickdraw --touch` runs. Edit that copy.
+
+wheel = "custom"

@@ -252,6 +252,84 @@ pub(crate) fn aim(x: u16, y: u16, width: f32, height: f32, transform: i64) -> (f
     (angle, in_center)
 }
 
+/// Hover highlights a slice. A tip tap runs it. Stops when `stop` is set.
+/// Used while the finger wheel is up, so the pen can drive that wheel too.
+pub(crate) fn spawn_touch_aim(stop: std::sync::Arc<std::sync::atomic::AtomicBool>) {
+    std::thread::spawn(move || {
+        if let Err(err) = watch_touch(&stop) {
+            eprintln!("quickdraw: pen aim: {err}");
+        }
+    });
+}
+
+fn watch_touch(stop: &std::sync::atomic::AtomicBool) -> Result<(), String> {
+    use std::sync::atomic::Ordering;
+
+    let hidraw = digitizer_hidraw()?;
+    let mut file = File::open(&hidraw).map_err(|err| format!("{}: {err}", hidraw.display()))?;
+    set_nonblock(&file)?;
+    let (width, height, transform) = panel();
+    let mut buf = [0u8; 256];
+    let mut tip_armed = false;
+    let mut tip_down = false;
+    let mut last_send = Instant::now() - Duration::from_secs(1);
+    let mut last_angle = 0.0f32;
+    let mut last_center = true;
+    let mut aimed = false;
+
+    while !stop.load(Ordering::Relaxed) {
+        match file.read(&mut buf) {
+            Ok(n) if n >= 2 && buf[0] == 0x07 => {
+                let in_range = buf[1] & IN_RANGE != 0;
+                let tip = in_range && buf[1] & TIP != 0;
+                if !tip {
+                    tip_armed = true;
+                    tip_down = false;
+                }
+                if let Some((x, y)) = coords(&buf[..n]) {
+                    let (angle, in_center) = aim(x, y, width, height, transform);
+                    let due = last_send.elapsed() >= Duration::from_millis(16);
+                    if due
+                        && ((angle - last_angle).abs() > 1.0 || in_center != last_center || !aimed)
+                    {
+                        send(&serde_json::json!({
+                            "input": "pointer",
+                            "angle": angle,
+                            "in_center": in_center,
+                        }))?;
+                        last_angle = angle;
+                        last_center = in_center;
+                        last_send = Instant::now();
+                        aimed = true;
+                    }
+                }
+                if tip_armed && tip && !tip_down {
+                    tip_down = true;
+                    let (angle, in_center) = if let Some((x, y)) = coords(&buf[..n]) {
+                        aim(x, y, width, height, transform)
+                    } else {
+                        (last_angle, true)
+                    };
+                    eprintln!("quickdraw: touch pick angle {angle:.0} center {in_center}");
+                    send(&serde_json::json!({
+                        "input": "pick",
+                        "angle": angle,
+                        "in_center": in_center,
+                    }))?;
+                }
+            }
+            Ok(_) => {}
+            Err(err)
+                if err.kind() == ErrorKind::WouldBlock || err.kind() == ErrorKind::Interrupted =>
+            {
+                std::thread::sleep(Duration::from_millis(4));
+            }
+            Err(err) => return Err(format!("{}: {err}", hidraw.display())),
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn send(value: &Value) -> Result<(), String> {
     use std::os::unix::net::UnixDatagram;
     let sock = UnixDatagram::unbound().map_err(|err| err.to_string())?;

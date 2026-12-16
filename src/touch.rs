@@ -1,8 +1,9 @@
 //! Open or close the wheel from the ironbar, and aim it with a finger.
 //!
-//! `quickdraw --touch` does not read the digitizer. It sends one datagram.
-//! The overlay captures the ring, and a drag that starts in the hub highlights
-//! a slice. Lifting on a slice commits it. Lifting on the hub leaves the wheel up.
+//! `quickdraw --touch` sends one datagram. The overlay then also reads the
+//! digitizer: hovering the pen highlights a slice and a tip tap runs it.
+//! A finger still drags from the hub. Lifting on a slice commits it.
+//! Lifting on the hub leaves the wheel up.
 
 use serde::Deserialize;
 

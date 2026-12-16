@@ -4,6 +4,8 @@
 use std::io::ErrorKind;
 use std::os::unix::net::UnixDatagram;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Instant;
 
 use calloop::channel::{self, Sender};
@@ -155,6 +157,8 @@ struct App {
     /// A contact that started outside the hub. It never selects.
     ignored: Option<Contact>,
     haptics: crate::haptics::Haptics,
+    /// Stops the digitizer reader started for a touch wheel.
+    pen_aim_stop: Option<Arc<AtomicBool>>,
 }
 
 impl App {
@@ -209,6 +213,7 @@ impl App {
             drag: None,
             ignored: None,
             haptics: crate::haptics::Haptics::spawn(),
+            pen_aim_stop: None,
         })
     }
 
@@ -496,6 +501,7 @@ impl App {
                     in_center: true,
                 });
             }
+            self.stop_pen_aim();
             eprintln!("quickdraw: touch wheel off");
             return;
         }
@@ -512,7 +518,24 @@ impl App {
                 self.model.handle(DialEvent::SessionStart);
             }
         }
+        self.start_pen_aim();
         eprintln!("quickdraw: touch wheel on");
+    }
+
+    fn start_pen_aim(&mut self) {
+        self.stop_pen_aim();
+        if crate::pen::active() {
+            return;
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        crate::pen::spawn_touch_aim(stop.clone());
+        self.pen_aim_stop = Some(stop);
+    }
+
+    fn stop_pen_aim(&mut self) {
+        if let Some(stop) = self.pen_aim_stop.take() {
+            stop.store(true, Ordering::Relaxed);
+        }
     }
 
     fn on_layer(&self, surface: &wl_surface::WlSurface) -> bool {
@@ -629,6 +652,7 @@ impl App {
             self.touch = false;
             self.drag = None;
             self.ignored = None;
+            self.stop_pen_aim();
         }
         self.sync_input();
         let qh = self.qh.clone();
